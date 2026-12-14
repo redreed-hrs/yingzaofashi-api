@@ -73,7 +73,6 @@
                 <version>${spring-boot.version}</version>
                 <configuration>
                     <mainClass>com.example.yingzaofashiapi.YingzaofashiApiApplication</mainClass>
-                    <skip>true</skip>
                 </configuration>
                 <executions>
                     <execution>
