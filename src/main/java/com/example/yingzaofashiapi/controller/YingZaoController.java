@@ -1,24 +1,16 @@
 package com.example.yingzaofashiapi.controller;
 
-import com.example.yingzaofashiapi.dao.ChapterWithCountDTO;
 import com.example.yingzaofashiapi.dao.ClusterEvolutionDTO;
 import com.example.yingzaofashiapi.dao.ClusteringReportDTO;
 import com.example.yingzaofashiapi.dao.EvolutionReportDTO;
 import com.example.yingzaofashiapi.dao.HeritageDetailDTO;
 import com.example.yingzaofashiapi.dao.HeritagePointDTO;
-import com.example.yingzaofashiapi.dao.MessageDTO;
-import com.example.yingzaofashiapi.entity.Section;
-import com.example.yingzaofashiapi.service.ChapterService;
 import com.example.yingzaofashiapi.service.EnhancedClusteringService;
 import com.example.yingzaofashiapi.service.HeritageService;
-import com.example.yingzaofashiapi.service.MessageService;
-import com.example.yingzaofashiapi.service.SectionService;
 import com.example.yingzaofashiapi.service.TemporalClusteringService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,12 +26,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class YingZaoController {
 
-    private final ChapterService chapterService;
-    private final SectionService sectionService;
     private final HeritageService heritageService;
     private final EnhancedClusteringService enhancedClusteringService;
     private final TemporalClusteringService temporalClusteringService;
-    private final MessageService messageService;
 
     // ---------- 遗产时空数据 ----------
 
@@ -78,29 +67,5 @@ public class YingZaoController {
     @GetMapping("/heritage/detail/by-province")
     public List<HeritageDetailDTO> getHeritageDetailByProvince(@RequestParam String province) {
         return heritageService.findDetailByProvince(province);
-    }
-
-    // ---------- 《营造法式》数字阅读 ----------
-
-    @GetMapping("/chapters")
-    public List<ChapterWithCountDTO> getChapters() {
-        return chapterService.getChaptersWithCountByBookId(1L);
-    }
-
-    @GetMapping("/sections/{chapterId}")
-    public List<Section> getSections(@PathVariable Long chapterId) {
-        return sectionService.getSectionsByChapterId(chapterId);
-    }
-
-    // ---------- 留言 ----------
-
-    @GetMapping("/messages/recent")
-    public List<MessageDTO> getRecentMessages(@RequestParam(defaultValue = "50") int limit) {
-        return messageService.getRecentMessages(limit);
-    }
-
-    @PostMapping("/messages")
-    public MessageDTO postMessage(@RequestParam String nickname, @RequestParam String content) {
-        return messageService.saveMessage(nickname, content);
     }
 }
