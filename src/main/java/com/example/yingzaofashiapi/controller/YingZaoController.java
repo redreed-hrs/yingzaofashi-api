@@ -1,6 +1,5 @@
 package com.example.yingzaofashiapi.controller;
 
-import com.example.yingzaofashiapi.dao.ClusterEvolutionDTO;
 import com.example.yingzaofashiapi.dao.ClusteringReportDTO;
 import com.example.yingzaofashiapi.dao.EvolutionReportDTO;
 import com.example.yingzaofashiapi.dao.HeritageDetailDTO;
@@ -42,13 +41,6 @@ public class YingZaoController {
     @GetMapping("/heritage/clusters")
     public ClusteringReportDTO getClusteringReport(@RequestParam(defaultValue = "-1") int k) {
         return enhancedClusteringService.getReport(k);
-    }
-
-    /** 时空演化报告：逐朝代聚类 + 跨朝代演化链。 */
-    @GetMapping("/heritage/cluster-evolution")
-    public List<ClusterEvolutionDTO> getClusterEvolution(@RequestParam(defaultValue = "-1") int k) {
-        EvolutionReportDTO report = temporalClusteringService.getClusterEvolution(k);
-        return report.getClusters();
     }
 
     /** 时空演化完整报告（含洞见与各朝代聚类数）。 */

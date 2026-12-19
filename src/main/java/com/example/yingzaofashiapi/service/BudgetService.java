@@ -83,10 +83,6 @@ public class BudgetService {
         return sorted;
     }
 
-    public Map<Integer, Map<String, Integer>> all() {
-        return Collections.unmodifiableMap(yearBudget);
-    }
-
     /** 统一省级名称：去括号、去后缀，计划单列市折算到省。 */
     public static String provinceOf(String raw) {
         if (raw == null) return "";

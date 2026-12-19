@@ -5,10 +5,8 @@ import com.example.yingzaofashiapi.dao.HeritagePointDTO;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.ToIntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -227,19 +225,6 @@ public final class FeatureSpace {
     }
 
     /** 解析该时代字段中出现的全部朝代标签（用于跨代统计与 AI 时代识别）。 */
-    public static List<String> allEraLabels(String period) {
-        String text = period == null ? "" : period.trim();
-        boolean[] detected = detectEras(text);
-        Set<String> labels = new LinkedHashSet<>();
-        for (int e = 0; e < detected.length; e++) {
-            if (detected[e]) labels.add(ERAS[e]);
-        }
-        if (labels.isEmpty()) {
-            labels.add(text.matches(".*\\d{3,4}.*") ? "近现代" : "其他");
-        }
-        return new ArrayList<>(labels);
-    }
-
     /** 标准化时代标签 → 0..19 的索引；未命中返回 -1。 */
     public static int eraIndexByName(String label) {
         if (label == null) return -1;
