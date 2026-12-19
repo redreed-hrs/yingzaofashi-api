@@ -20,7 +20,7 @@ import java.util.Map;
  *
  * <p>仪表盘的“省份排名”“朝代分布”使用数据源汇总文件（与前端图表完全一致），
  * AI 助手同样读取这份汇总，避免出现“AI 说唐 351 处、图表却显示 294 处”的口径冲突。
- * 聚类与地图仍使用数据库明细（有效坐标 3986 条）。
+ * 聚类与地图仍使用数据库明细；统计数据与数据库同一批 1911 年及以前的国保记录。
  */
 @Slf4j
 @Service
@@ -63,7 +63,7 @@ public class StatisticsService {
         return provinceCounts;
     }
 
-    /** 各朝代遗产数量（按时间先后排序，跨代遗产重复计入）。 */
+    /** 各朝代遗产数量（按起始时代归档，每个遗产点只计一次）。 */
     public Map<String, Integer> getDynastyCounts() {
         return dynastyCounts;
     }

@@ -9,10 +9,6 @@ import java.util.List;
 
 public interface HeritageRepository extends JpaRepository<Heritage, Long> {
 
-    /** 按时代前缀查询，例如“唐”匹配“唐”“唐至宋”。 */
-    @Query("SELECT h FROM Heritage h WHERE h.period LIKE CONCAT(:period, '%')")
-    List<Heritage> findByPeriodStartingWith(@Param("period") String period);
-
     /** 近现代遗产（时代字段为公元纪年或含“共和国”表述）。 */
     @Query(value = "SELECT * FROM heritage WHERE "
             + "period REGEXP '19[5-9][0-9]年|20[0-9]{2}年' "

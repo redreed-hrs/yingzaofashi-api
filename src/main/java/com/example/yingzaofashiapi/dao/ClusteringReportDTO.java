@@ -10,7 +10,7 @@ import java.util.List;
 @Data
 public class ClusteringReportDTO {
 
-    private String algorithm = "分层空间约束 · 加权 K-Means++";
+    private String algorithm = "分层空间约束---加权 K-Means++";
     private Integer k;
     private Double beta;
     private Integer totalPoints;

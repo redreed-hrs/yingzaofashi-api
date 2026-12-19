@@ -1,6 +1,7 @@
 package com.example.yingzaofashiapi.service;
 
 import com.example.yingzaofashiapi.Repository.HeritageRepository;
+import com.example.yingzaofashiapi.clustering.FeatureSpace;
 import com.example.yingzaofashiapi.dao.HeritageDetailDTO;
 import com.example.yingzaofashiapi.dao.HeritagePointDTO;
 import com.example.yingzaofashiapi.entity.Heritage;
@@ -19,11 +20,18 @@ public class HeritageService {
 
     private final HeritageRepository heritageRepository;
 
-    /** 按朝代查询（前缀匹配，“中华人民共和国”走专用查询）。 */
+    /** 按“起始时代”查询（与仪表盘、演化分析统一口径；“中华人民共和国”走专用查询）。 */
     public List<HeritagePointDTO> findPointsByPeriod(String period) {
-        List<Heritage> list = "中华人民共和国".equals(period)
-                ? heritageRepository.findModernChinaHeritage()
-                : heritageRepository.findByPeriodStartingWith(period);
+        List<Heritage> list;
+        if ("中华人民共和国".equals(period)) {
+            list = heritageRepository.findModernChinaHeritage();
+        } else {
+            List<Heritage> matched = new ArrayList<>();
+            for (Heritage h : heritageRepository.findAll()) {
+                if (FeatureSpace.inEra(h.getPeriod(), period)) matched.add(h);
+            }
+            list = matched;
+        }
         return toPoints(list);
     }
 

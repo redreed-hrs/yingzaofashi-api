@@ -95,11 +95,17 @@ public final class WeightedKMeans {
             }
             centroids = next;
 
-            // 3. 权重自学习（公式 14）
-            weights = learnWeights(data, labels, centroids, beta);
+            // 3. 权重自学习（公式 14）；权重变化也会改变下一轮加权距离，
+            // 因此必须同时等到“标签不变 + 质心稳定 + 权重稳定”才能判定收敛。
+            double[] nextWeights = learnWeights(data, labels, centroids, beta);
+            double weightShift = 0;
+            for (int d = 0; d < dim; d++) {
+                weightShift = Math.max(weightShift, Math.abs(nextWeights[d] - weights[d]));
+            }
+            weights = nextWeights;
 
             inertia = inertia(data, labels, centroids, weights);
-            if (!changed || maxShift < 1e-7) {
+            if (!changed && maxShift < 1e-7 && weightShift < 1e-9) {
                 converged = true;
                 break;
             }

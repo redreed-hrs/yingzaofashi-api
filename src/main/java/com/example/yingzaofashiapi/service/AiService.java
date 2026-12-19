@@ -61,7 +61,7 @@ public class AiService {
                     + "\"mode\":\"travel|culture|data|general\","
                     + "\"sections\":[{\"heading\":\"段落标题\",\"icon\":\"culture|travel|data|tip\","
                     + "\"bullets\":[\"要点，每条不超过45字\"],"
-                    + "\"items\":[{\"name\":\"遗产点或线路名\",\"meta\":\"时代·省市·类型\",\"desc\":\"不超过50字的看点\"}]}],"
+                + "\"items\":[{\"name\":\"遗产点或线路名\",\"meta\":\"时代---省市---类型\",\"desc\":\"不超过50字的看点\"}]}],"
                     + "\"followUps\":[\"3个自然的追问\"]}\n"
                     + "【内容要求】\n"
                     + "1. 文化解读段落（icon=culture）：讲清时代背景、营造特征与专业术语（如材分制、斗栱、举折、减柱造），"
@@ -292,7 +292,7 @@ public class AiService {
 
     private static String truncate(String value, int max) {
         if (value == null) return "";
-        String text = value.replaceAll("\\s+", " ").trim();
+        String text = value.replace("·", "---").replaceAll("\\s+", " ").trim();
         return text.length() <= max ? text : text.substring(0, max) + "…";
     }
 
@@ -322,7 +322,7 @@ public class AiService {
         g.matchedType = detectType(question);
         g.candidates = candidates(g, question);
         try {
-            g.clusters = clusteringService.getClusterProfiles(6);
+            g.clusters = clusteringService.getClusterProfiles(0);
         } catch (Exception e) {
             g.clusters = Collections.emptyList();
         }
@@ -342,6 +342,13 @@ public class AiService {
      * 单字朝代名（唐、宋、金…）必须带“代/朝/构”等后缀才认定，避免“资金”命中“金”、“华夏”命中“夏”。
      */
     private static String detectEra(String question) {
+        String[][] aliases = {
+                {"西周", "西周春秋"}, {"春秋", "西周春秋"}, {"东周", "战国"},
+                {"近代", "清"}, {"魏晋", "三国"}
+        };
+        for (String[] alias : aliases) {
+            if (question.contains(alias[0])) return alias[1];
+        }
         String[] eras = FeatureSpace.eraNames();
         for (String era : eras) {
             if (era.length() >= 2 && question.contains(era)) return era;
@@ -374,7 +381,7 @@ public class AiService {
         for (HeritagePointDTO p : g.all) {
             if (g.matchedProvince != null
                     && !FeatureSpace.shortProvince(p.getProvince()).equals(g.matchedProvince)) continue;
-            if (g.matchedEra != null && !FeatureSpace.allEraLabels(p.getPeriod()).contains(g.matchedEra)) continue;
+            if (g.matchedEra != null && !FeatureSpace.inEra(p.getPeriod(), g.matchedEra)) continue;
             if (g.matchedType != null && !FeatureSpace.mainTypeName(p.getType()).equals(g.matchedType)) continue;
             matched.add(p);
         }
@@ -455,7 +462,9 @@ public class AiService {
 
         String place = g.matchedProvince == null ? "全国" : g.matchedProvince;
         String era = g.matchedEra == null ? "" : g.matchedEra;
-        answer.setTitle(place + (era.isEmpty() ? "" : era + "代") + "古建文化解读与旅行参考");
+        String eraTitle = era.isEmpty() ? "" :
+                (era.endsWith("时代") ? era : ("西周春秋".equals(era) ? era + "时期" : era + "代"));
+        answer.setTitle(place + eraTitle + "古建文化解读与旅行参考");
         answer.setSummary("根据平台收录的 " + g.total + " 处全国重点文物保护单位统计，"
                 + (g.matchedProvince == null ? "全国遗产点分布呈现“北密南疏、东多西少”的格局。"
                 : place + "共有 " + g.provinceCounts.getOrDefault(place, 0) + " 处遗产点。")
@@ -479,7 +488,7 @@ public class AiService {
             AiAnswerDTO.Item item = new AiAnswerDTO.Item();
             item.setName(p.getName());
             item.setMeta(join(p.getPeriod(), FeatureSpace.shortProvince(p.getProvince()), p.getCity()));
-            item.setDesc(FeatureSpace.functionName(p.getName(), p.getType()) + " · " + p.getType());
+            item.setDesc(FeatureSpace.functionName(p.getName(), p.getType()) + "---" + p.getType());
             items.add(item);
             if (items.size() >= 6) break;
         }
@@ -619,7 +628,7 @@ public class AiService {
         for (String part : parts) {
             if (part != null && !part.trim().isEmpty()) values.add(part.trim());
         }
-        return String.join(" · ", values);
+        return String.join("---", values);
     }
 
     /** 本地数据上下文：既用于提示词，也用于前端事实卡。 */
@@ -651,9 +660,9 @@ public class AiService {
                 sb.append("- 分层加权 K-Means++ 聚类结果：\n");
                 for (int i = 0; i < Math.min(6, clusters.size()); i++) {
                     ClusterProfileDTO c = clusters.get(i);
-                    sb.append("  · ").append(c.getClusterName()).append("：").append(c.getSize()).append(" 处，质心 ")
+                    sb.append("  --- ").append(c.getClusterName()).append("：").append(c.getSize()).append(" 处，质心 ")
                             .append(c.getCenterLng()).append("°E/").append(c.getCenterLat()).append("°N，主导 ")
-                            .append(c.getDominantType()).append("·").append(c.getDominantEra())
+                            .append(c.getDominantType()).append("---").append(c.getDominantEra())
                             .append("，代表：").append(String.join("、", c.getSamples())).append("\n");
                 }
             }
@@ -665,7 +674,7 @@ public class AiService {
             }
             sb.append("- 相关候选遗产点（可直接用于线路编排）：\n");
             for (HeritagePointDTO p : candidates) {
-                sb.append("  · ").append(p.getName()).append("（").append(join(p.getPeriod(),
+                sb.append("  --- ").append(p.getName()).append("（").append(join(p.getPeriod(),
                         FeatureSpace.shortProvince(p.getProvince()), p.getCity())).append("，")
                         .append(FeatureSpace.functionName(p.getName(), p.getType())).append("）\n");
             }

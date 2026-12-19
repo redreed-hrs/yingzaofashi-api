@@ -39,7 +39,7 @@ public class EnhancedClusteringService {
 
     private static final double BETA = 3.0;
     private static final int MAX_ITER = 100;
-    private static final int DEFAULT_K = 16;
+    private static final int DEFAULT_K = 18;
     private static final int MIN_K = 8;
     private static final int MAX_K = 24;
     private static final int MIN_POINTS_FOR_METRICS = 6;
@@ -98,7 +98,7 @@ public class EnhancedClusteringService {
             groups.computeIfAbsent(regionOf(p.getProvince()), key -> new ArrayList<>()).add(p);
         }
 
-        Map<String, Integer> allocation = allocateBySize(groups, k, all.size());
+        Map<String, Integer> allocation = allocateBySize(groups, k);
         ToIntFunction<String> budget = province -> budgetService.getBudgetForProvince(province, 2025);
 
         List<HeritagePointDTO> points = new ArrayList<>(all.size());
@@ -110,6 +110,7 @@ public class EnhancedClusteringService {
         int iterations = 0;
         int clusterSeq = 0;
         int weightRuns = 0;
+        int metricWeight = 0;
 
         for (Map.Entry<String, List<HeritagePointDTO>> entry : groups.entrySet()) {
             String region = entry.getKey();
@@ -126,6 +127,7 @@ public class EnhancedClusteringService {
                 dbIndex += ClusterMetrics.daviesBouldin(vectors, result.labels, result.centroids, result.weights) * size;
                 inertia += result.inertia;
                 iterations += result.iterations;
+                metricWeight += size;
             }
             for (int d = 0; d < FeatureSpace.DIM; d++) {
                 weightSum[d] += result.weights[d];
@@ -159,8 +161,8 @@ public class EnhancedClusteringService {
         report.setDimensions(Arrays.asList(FeatureSpace.FEATURE_NAMES.clone()));
         report.setFeatureWeights(featureWeights(weightSum, weightRuns));
         ClusteringReportDTO.Metrics metrics = new ClusteringReportDTO.Metrics();
-        metrics.setSilhouette(round(all.isEmpty() ? 0 : silhouette / all.size()));
-        metrics.setDaviesBouldin(round(all.isEmpty() ? 0 : dbIndex / all.size()));
+        metrics.setSilhouette(round(metricWeight == 0 ? 0 : silhouette / metricWeight));
+        metrics.setDaviesBouldin(round(metricWeight == 0 ? 0 : dbIndex / metricWeight));
         metrics.setInertia(round(inertia));
         metrics.setIterations(iterations);
         report.setMetrics(metrics);
@@ -198,28 +200,30 @@ public class EnhancedClusteringService {
     }
 
     /**
-     * 按各区域遗产规模成比例分配簇数（目标总数 k，每区域至少 1 个）。
-     * 遗产密集区会被细分，稀疏区则保持整体性，避免“为了凑数把荒漠划成三块”。
+     * 按各区域遗产规模成比例分配簇数；严格保证总簇数 = k，且每区域至少 1 个。
+     * 每轮把下一个簇分给“当前平均簇规模最大”的区域（边际收益最大），
+     * 从而避免四舍五入导致“目标 k”与实际簇数不一致。
      */
-    private Map<String, Integer> allocateBySize(Map<String, List<HeritagePointDTO>> groups, int k, int total) {
+    private Map<String, Integer> allocateBySize(Map<String, List<HeritagePointDTO>> groups, int k) {
         Map<String, Integer> allocation = new LinkedHashMap<>();
-        int assigned = 0;
-        for (Map.Entry<String, List<HeritagePointDTO>> e : groups.entrySet()) {
-            int size = e.getValue().size();
-            int expected = total == 0 ? 1 : (int) Math.round(k * (double) size / total);
-            int clusters = Math.max(1, Math.min(expected, Math.max(1, size / 8)));
-            allocation.put(e.getKey(), clusters);
-            assigned += clusters;
-        }
+        if (groups.isEmpty()) return allocation;
+
+        for (String region : groups.keySet()) allocation.put(region, 1);
+        int assigned = groups.size();
         while (assigned < k) {
-            String largest = null;
+            Map.Entry<String, List<HeritagePointDTO>> chosen = null;
+            double bestScore = -1;
             for (Map.Entry<String, List<HeritagePointDTO>> e : groups.entrySet()) {
-                if (largest == null || e.getValue().size() > groups.get(largest).size()) {
-                    largest = e.getKey();
+                int clusters = allocation.get(e.getKey());
+                if (clusters >= e.getValue().size()) continue;
+                double score = e.getValue().size() / (double) clusters;
+                if (score > bestScore) {
+                    bestScore = score;
+                    chosen = e;
                 }
             }
-            if (largest == null) break;
-            allocation.put(largest, allocation.get(largest) + 1);
+            if (chosen == null) break;
+            allocation.put(chosen.getKey(), allocation.get(chosen.getKey()) + 1);
             assigned++;
         }
         return allocation;
@@ -264,11 +268,19 @@ public class EnhancedClusteringService {
         }
         profile.setDominantType(top(types, "其他"));
         profile.setDominantEra(top(eras, "年代未知"));
-        profile.setDominantFunction(top(functions, "综合"));
+        profile.setDominantFunction(top(functions, "其他"));
         profile.setProvinces(topN(provinces, 3));
         profile.setWorldHeritageCount(worldHeritage);
+        // 代表点优先：主导类型一致 → 世界遗产关联 → 保护批次更早 → 名称，避免随机取到不具代表性的点。
+        List<HeritagePointDTO> ordered = new ArrayList<>(members);
+        ordered.sort(Comparator
+                .comparingInt((HeritagePointDTO p) ->
+                        FeatureSpace.mainTypeName(p.getType()).equals(profile.getDominantType()) ? 0 : 1)
+                .thenComparingInt(p -> FeatureSpace.worldHeritage(p.getName()) ? 0 : 1)
+                .thenComparingInt(p -> batchOrder(p.getBatch()))
+                .thenComparing(p -> p.getName() == null ? "" : p.getName()));
         List<String> samples = new ArrayList<>();
-        for (HeritagePointDTO p : members) {
+        for (HeritagePointDTO p : ordered) {
             if (samples.size() >= 3) break;
             if (p.getName() != null && !samples.contains(p.getName())) samples.add(p.getName());
         }
@@ -291,7 +303,7 @@ public class EnhancedClusteringService {
         for (Map.Entry<Integer, List<HeritagePointDTO>> e : ordered) {
             String base = region + "-" + styleSuffix(e.getValue(), region);
             int count = used.merge(base, 1, Integer::sum);
-            names.put(e.getKey(), count == 1 ? base : base + "·" + count);
+            names.put(e.getKey(), count == 1 ? base : base + "-" + count);
         }
         return names;
     }
@@ -417,6 +429,15 @@ public class EnhancedClusteringService {
 
     private static double round(double value) {
         return Math.round(value * 1000.0) / 1000.0;
+    }
+
+    private static int batchOrder(String batch) {
+        if (batch == null) return 99;
+        String[] cn = {"一", "二", "三", "四", "五", "六", "七", "八"};
+        for (int i = 0; i < cn.length; i++) {
+            if (batch.contains("第" + cn[i] + "批")) return i + 1;
+        }
+        return 99;
     }
 
     /** 一次聚类计算的完整结果（点 + 报告）。 */

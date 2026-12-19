@@ -105,7 +105,7 @@ public class TemporalClusteringService {
         for (Chain chain : chains) {
             ClusterEvolutionDTO dto = toDto(chain);
             int count = nameCount.merge(dto.getClusterName(), 1, Integer::sum);
-            if (count > 1) dto.setClusterName(dto.getClusterName() + "·" + count);
+            if (count > 1) dto.setClusterName(dto.getClusterName() + "-" + count);
             evolutions.add(dto);
         }
         evolutions.sort(Comparator.comparingInt(ClusterEvolutionDTO::getTotalSites).reversed());
@@ -251,9 +251,11 @@ public class TemporalClusteringService {
             if (!used.contains(evolution.getClusterName())) rest.add(evolution);
         }
         ClusterEvolutionDTO largest = rest.isEmpty() ? longest : rest.get(0);
+        boolean largestIsNotOverall = !largest.getClusterName().equals(evolutions.get(0).getClusterName());
         used.add(largest.getClusterName());
         double share = largest.getTotalSites() * 100.0 / Math.max(1, sumSites(evolutions));
-        insights.add("规模最大的聚集区为「" + largest.getClusterName() + "」，合计 " + largest.getTotalSites()
+        insights.add((largestIsNotOverall ? "其余聚集区中规模最大的" : "规模最大的聚集区")
+                + "为「" + largest.getClusterName() + "」，合计 " + largest.getTotalSites()
                 + " 处，占演化样本的 " + Math.round(share * 10) / 10.0 + "%。");
 
         ClusterEvolutionDTO moved = rest.stream()

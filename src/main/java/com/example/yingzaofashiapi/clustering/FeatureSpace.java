@@ -5,9 +5,13 @@ import com.example.yingzaofashiapi.dao.HeritagePointDTO;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.ToIntFunction;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 时空特征空间构建器（12 维，全部归一化到 [0,1]）。
@@ -20,10 +24,10 @@ import java.util.function.ToIntFunction;
  *  3 文物大类    属性（古建筑/古遗址/古墓葬/石窟石刻/近现代史迹）
  *  4 细分形制    属性（寺、塔、桥、窑、陵、宅…由名称提取）
  *  5 保护批次    属性（第 1~8 批全国重点文保单位）
- *  6 文化圈层    属性（官式核心/中原/江南/岭南/西南民族/西北干旱/青藏高原/东北）
+ *  6 聚落层级    属性（市辖区/县级市/县旗，反映城—郊—乡差异）
  *  7 世界遗产    环境（是否为世界文化遗产关联点）
  *  8 聚集密度    环境（1.5° 邻域内同类点数量的对数归一化）
- *  9 功能属性    属性（宗教祭祀/宫殿官署/民居宅第/园林/城垣关隘/水利交通/陵墓/遗址/文教/军事）
+ *  9 功能属性    属性（宗教祭祀/宫殿官署/民居宅第/园林/城垣关隘/水利交通/陵墓/遗址/文教/军事/其他）
  * 10 时代跨度    时间（“唐至宋”这类跨代遗产的时间长度）
  * 11 财政投入    环境（所在省份 2025 年文物保护资金，log 归一化）
  * </pre>
@@ -38,22 +42,33 @@ public final class FeatureSpace {
             "聚落层级", "世界遗产", "聚集密度", "功能属性", "时代跨度", "财政投入"
     };
 
-    /** 朝代（时代）序列，顺序即时间先后。 */
+    /** 朝代（时代）序列，顺序即时间先后。西周与春秋合并为“西周春秋”，保持 20 个时代桶。 */
     private static final String[] ERAS = {
-            "旧石器时代", "新石器时代", "夏", "商", "西周", "战国", "秦", "汉", "三国", "晋",
+            "旧石器时代", "新石器时代", "夏", "商", "西周春秋", "战国", "秦", "汉", "三国", "晋",
             "南北朝", "隋", "唐", "五代", "宋", "辽", "金", "元", "明", "清"
     };
 
-    /** 每个时代用于匹配的别名（按优先级排列，避免“东周”被识别为“西周”）。 */
+    /**
+     * 每个时代用于匹配的别名。匹配前会屏蔽“公元/公元前”，并按别名长度从长到短占用字符区间，
+     * 从而避免“西夏”被“夏”、“东周”被“周”、“北魏”被“魏”重复命中。
+     */
     private static final String[][] ERA_ALIASES = {
-            {"旧石器"}, {"新石器"}, {"夏"}, {"商"}, {"西周", "周"}, {"战国", "东周"}, {"秦"},
-            {"西汉", "东汉", "汉"}, {"三国"}, {"东晋", "西晋", "晋"},
-            {"南北朝", "北魏", "南朝", "北朝"}, {"隋"},
-            {"唐"}, {"五代", "十国"}, {"北宋", "南宋", "宋"}, {"辽"}, {"金"}, {"元"}, {"明"}, {"清"}
+            {"旧石器", "更新世"}, {"新石器"}, {"夏", "青铜时代"}, {"商", "殷"},
+            {"西周", "春秋", "周"}, {"战国", "东周"}, {"秦"},
+            {"西汉", "东汉", "汉", "高句丽"}, {"三国", "曹魏", "魏晋", "蜀", "蜀汉", "吴"},
+            {"东晋", "西晋", "晋", "十六国"},
+            {"南北朝", "北魏", "东魏", "西魏", "北齐", "北周", "南朝", "北朝"},
+            {"隋"}, {"唐", "南诏", "渤海"}, {"五代", "十国", "大理"}, {"北宋", "南宋", "宋", "西夏"},
+            {"辽"}, {"金"}, {"元"}, {"明"}, {"清", "近代"}
     };
 
+    private static final Pattern BCE_PATTERN = Pattern.compile("公元前\\s*(\\d{1,4})");
+    private static final Pattern CENTURY_PATTERN = Pattern.compile("(公元前\\s*)?(\\d{1,2})\\s*世纪");
+    private static final Pattern YEAR_PATTERN = Pattern.compile("\\d{3,4}");
+    private static final List<AliasTerm> ALIAS_TERMS = buildAliasTerms();
+
     private static final String[] MAIN_TYPES = {
-            "古建筑", "古遗址", "古墓葬", "石窟寺及石刻", "近现代重要史迹及代表性建筑"
+            "古建筑", "古遗址", "古墓葬", "石窟寺及石刻", "近现代重要史迹及代表性建筑", "其他"
     };
 
     private static final String[] FINE_TYPES = {
@@ -63,7 +78,7 @@ public final class FeatureSpace {
 
     private static final String[] FUNCTIONS = {
             "宗教祭祀", "宫殿官署", "民居宅第", "园林景观", "城垣关隘",
-            "水利交通", "陵墓", "遗址窑矿", "文教", "军事卫所"
+            "水利交通", "陵墓", "遗址窑矿", "文教", "军事卫所", "其他"
     };
 
     private static final String[][] FUNCTION_KEYWORDS = {
@@ -81,8 +96,9 @@ public final class FeatureSpace {
 
     /** 中国世界文化遗产中与本数据集相关的关键词。 */
     private static final String[] WORLD_HERITAGE = {
-            "故宫", "长城", "布达拉宫", "颐和园", "天坛", "平遥", "丽江", "苏州园林",
+            "故宫", "长城", "布达拉宫", "大昭寺", "罗布林卡", "颐和园", "天坛", "平遥", "丽江", "苏州园林",
             "西递", "宏村", "皖南古村落", "云冈", "龙门", "大足", "莫高窟", "避暑山庄",
+            "宝顶山", "北山摩崖造象",
             "明孝陵", "清东陵", "清西陵", "十三陵", "开平碉楼", "土楼", "高句丽",
             "殷墟", "都江堰", "大运河", "丝绸之路", "良渚", "元上都", "土司", "鼓浪屿",
             "泉州", "西湖", "庐山", "五台山", "峨眉山", "武当山", "嵩山", "泰山", "孔庙"
@@ -115,7 +131,7 @@ public final class FeatureSpace {
             EraSpan span = parseEra(p.getPeriod());
             v[2] = Math.min(1.0, span.start / 19.0);
             v[3] = mainTypeCode(p.getType()) / (double) (MAIN_TYPES.length - 1);
-            v[4] = fineTypeCode(p.getName()) / (double) (FINE_TYPES.length - 1);
+            v[4] = fineTypeCode(p.getName()) / (double) FINE_TYPES.length;
             v[5] = (protectionLevel(p.getBatch()) - 1) / 7.0;
             v[6] = settlementLevel(p.getCity(), p.getCounty()) / 2.0;
             v[7] = isWorldHeritage(p.getName()) ? 1.0 : 0.0;
@@ -182,21 +198,21 @@ public final class FeatureSpace {
     }
 
     /**
-     * 从时代字段中解析起始朝代与时间跨度（单位：朝代序号）。
-     * 数字纪年（如“1841年”）视为清代之后，取 19.6。
+     * 从时代字段解析起始朝代与跨度（单位：朝代序号）。
+     *
+     * <p>支持三类写法：单朝/复合朝代名（“明至清”）；公元纪年（“641年”“1841年”）；
+     * 公元世纪（“13世纪”）。数字年份按历史朝代边界映射（641 → 唐，1032 → 宋，1841 → 清），
+     * 而不是一律按近现代处理；“公元/公元前”中的“元”不会误判为元朝。
      */
     public static EraSpan parseEra(String period) {
         String text = period == null ? "" : period.trim();
+        boolean[] detected = detectEras(text);
         int first = -1;
         int last = -1;
-        for (int e = 0; e < ERA_ALIASES.length; e++) {
-            for (String alias : ERA_ALIASES[e]) {
-                if (text.contains(alias)) {
-                    if (first < 0 || e < first) first = e;
-                    if (e > last) last = e;
-                    break;
-                }
-            }
+        for (int e = 0; e < detected.length; e++) {
+            if (!detected[e]) continue;
+            if (first < 0) first = e;
+            last = e;
         }
         if (first < 0) {
             boolean numeric = text.matches(".*\\d{3,4}.*");
@@ -210,35 +226,128 @@ public final class FeatureSpace {
         return Math.min(ERAS.length - 1, (int) Math.floor(parseEra(period).start));
     }
 
-    /**
-     * 解析时代字段中出现的全部朝代（用于“跨代遗产”统计，例如“唐至宋”同时计入唐与宋）。
-     * 与仪表盘的时代分布口径保持一致。
-     */
+    /** 解析该时代字段中出现的全部朝代标签（用于跨代统计与 AI 时代识别）。 */
     public static List<String> allEraLabels(String period) {
         String text = period == null ? "" : period.trim();
-        List<String> labels = new ArrayList<>();
-        for (int e = 0; e < ERA_ALIASES.length; e++) {
-            for (String alias : ERA_ALIASES[e]) {
-                if (text.contains(alias)) {
-                    labels.add(ERAS[e]);
-                    break;
-                }
-            }
+        boolean[] detected = detectEras(text);
+        Set<String> labels = new LinkedHashSet<>();
+        for (int e = 0; e < detected.length; e++) {
+            if (detected[e]) labels.add(ERAS[e]);
         }
         if (labels.isEmpty()) {
             labels.add(text.matches(".*\\d{3,4}.*") ? "近现代" : "其他");
         }
-        return labels;
+        return new ArrayList<>(labels);
+    }
+
+    /** 标准化时代标签 → 0..19 的索引；未命中返回 -1。 */
+    public static int eraIndexByName(String label) {
+        if (label == null) return -1;
+        String text = label.trim();
+        for (int i = 0; i < ERAS.length; i++) {
+            if (ERAS[i].equals(text)) return i;
+        }
+        return -1;
+    }
+
+    /** 按“起始时代”判断一条遗产记录是否属于某时代桶。 */
+    public static boolean inEra(String period, String eraLabel) {
+        int target = eraIndexByName(eraLabel);
+        return target >= 0 && eraIndex(period) == target;
+    }
+
+    private static boolean[] detectEras(String text) {
+        boolean[] detected = new boolean[ERAS.length];
+        String masked = text.replace("公元前", "").replace("公元", "");
+        boolean[] used = new boolean[masked.length()];
+        for (AliasTerm term : ALIAS_TERMS) {
+            int from = 0;
+            while (from <= masked.length() - term.alias.length()) {
+                int idx = masked.indexOf(term.alias, from);
+                if (idx < 0) break;
+                boolean overlap = false;
+                for (int i = idx; i < idx + term.alias.length(); i++) {
+                    if (used[i]) {
+                        overlap = true;
+                        break;
+                    }
+                }
+                if (!overlap) {
+                    detected[term.era] = true;
+                    for (int i = idx; i < idx + term.alias.length(); i++) used[i] = true;
+                }
+                from = idx + term.alias.length();
+            }
+        }
+        for (int year : parseNumericYears(text)) {
+            int e = eraOfYear(year);
+            if (e >= 0) detected[e] = true;
+        }
+        return detected;
+    }
+
+    /** 抽取数字年份（含公元前与世纪）。 */
+    private static List<Integer> parseNumericYears(String text) {
+        List<Integer> years = new ArrayList<>();
+        Matcher century = CENTURY_PATTERN.matcher(text);
+        while (century.find()) {
+            int n = Integer.parseInt(century.group(2));
+            years.add(century.group(1) == null ? n * 100 : -n * 100);
+        }
+        String remaining = CENTURY_PATTERN.matcher(text).replaceAll(" ");
+        Matcher bce = BCE_PATTERN.matcher(remaining);
+        while (bce.find()) {
+            years.add(-Integer.parseInt(bce.group(1)));
+        }
+        remaining = BCE_PATTERN.matcher(remaining).replaceAll(" ");
+        Matcher year = YEAR_PATTERN.matcher(remaining);
+        while (year.find()) {
+            years.add(Integer.parseInt(year.group()));
+        }
+        return years;
+    }
+
+    /** 公元年 → 20 个时代桶中的索引（历史朝代近似边界）；1912 年后返回 -1。 */
+    private static int eraOfYear(int year) {
+        if (year < -10000) return 0;
+        if (year < -2070) return 1;
+        if (year < -1600) return 2;
+        if (year < -1046) return 3;
+        if (year < -475) return 4;
+        if (year < -221) return 5;
+        if (year < -202) return 6;
+        if (year < 220) return 7;
+        if (year < 265) return 8;
+        if (year < 420) return 9;
+        if (year < 581) return 10;
+        if (year < 618) return 11;
+        if (year < 907) return 12;
+        if (year < 960) return 13;
+        if (year < 1271) return 14;
+        if (year < 1368) return 17;
+        if (year < 1644) return 18;
+        return year <= 1911 ? 19 : -1;
+    }
+
+    private static List<AliasTerm> buildAliasTerms() {
+        List<AliasTerm> terms = new ArrayList<>();
+        for (int e = 0; e < ERA_ALIASES.length; e++) {
+            for (String alias : ERA_ALIASES[e]) {
+                terms.add(new AliasTerm(alias, e));
+            }
+        }
+        terms.sort((a, b) -> Integer.compare(b.alias.length(), a.alias.length()));
+        return terms;
     }
 
     private static int mainTypeCode(String type) {
-        if (type == null) return 4;
+        if (type == null) return MAIN_TYPES.length - 1;
         for (int i = 0; i < MAIN_TYPES.length; i++) {
             if (type.contains(MAIN_TYPES[i])) return i;
         }
         if (type.contains("近现代")) return 4;
         if (type.contains("石窟")) return 3;
-        return 0;
+        return MAIN_TYPES.length - 1;
     }
 
     private static int fineTypeCode(String name) {
@@ -335,6 +444,16 @@ public final class FeatureSpace {
     private static double clamp(double v) {
         if (Double.isNaN(v)) return 0.0;
         return Math.max(0.0, Math.min(1.0, v));
+    }
+
+    private static final class AliasTerm {
+        final String alias;
+        final int era;
+
+        AliasTerm(String alias, int era) {
+            this.alias = alias;
+            this.era = era;
+        }
     }
 
     /** 起始朝代 + 跨度。 */
