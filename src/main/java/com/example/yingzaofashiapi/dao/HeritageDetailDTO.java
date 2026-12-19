@@ -17,4 +17,5 @@ public class HeritageDetailDTO {
     private String province;     // 省级政区
     private String city;         // 市级政区
     private String county;       // 县级政区
+    private Integer eraIndex;    // 起始时代桶序号（0=旧石器时代，19=清），用于统一排序
 }

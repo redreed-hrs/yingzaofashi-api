@@ -42,11 +42,22 @@ public class HeritageService {
 
     /** 某省遗产清单（含分类号、地址、批次等完整字段）。 */
     public List<HeritageDetailDTO> findDetailByProvince(String province) {
+        return toDetails(heritageRepository.findDetailByProvince(province));
+    }
+
+    /** 全国遗产清单（全国查询弹窗使用）。 */
+    public List<HeritageDetailDTO> findAllDetails() {
+        return toDetails(heritageRepository.findAllDetails());
+    }
+
+    private List<HeritageDetailDTO> toDetails(List<Object[]> rows) {
         List<HeritageDetailDTO> result = new ArrayList<>();
-        for (Object[] row : heritageRepository.findDetailByProvince(province)) {
-            result.add(new HeritageDetailDTO(
+        for (Object[] row : rows) {
+            HeritageDetailDTO item = new HeritageDetailDTO(
                     str(row[0]), str(row[1]), str(row[2]), str(row[3]), str(row[4]),
-                    str(row[5]), str(row[6]), str(row[7]), str(row[8])));
+                    str(row[5]), str(row[6]), str(row[7]), str(row[8]),
+                    FeatureSpace.eraIndex(str(row[2])));
+            result.add(item);
         }
         return result;
     }

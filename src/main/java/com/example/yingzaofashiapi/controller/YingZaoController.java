@@ -68,4 +68,10 @@ public class YingZaoController {
     public List<HeritageDetailDTO> getHeritageDetailByProvince(@RequestParam String province) {
         return heritageService.findDetailByProvince(province);
     }
+
+    /** 全国遗产清单（全国查询弹窗使用）。 */
+    @GetMapping("/heritage/detail/all")
+    public List<HeritageDetailDTO> getAllHeritageDetails() {
+        return heritageService.findAllDetails();
+    }
 }

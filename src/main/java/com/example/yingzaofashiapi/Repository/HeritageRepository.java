@@ -23,4 +23,9 @@ public interface HeritageRepository extends JpaRepository<Heritage, Long> {
     @Query(value = "SELECT class_no, name, period, address, type, batch, province, city, county "
             + "FROM heritage WHERE province = :province", nativeQuery = true)
     List<Object[]> findDetailByProvince(@Param("province") String province);
+
+    /** 全国遗产明细（全国查询弹窗使用；字段与省份明细一致）。 */
+    @Query(value = "SELECT class_no, name, period, address, type, batch, province, city, county FROM heritage",
+            nativeQuery = true)
+    List<Object[]> findAllDetails();
 }
