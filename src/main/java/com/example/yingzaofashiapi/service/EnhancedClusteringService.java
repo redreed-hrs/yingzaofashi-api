@@ -266,8 +266,18 @@ public class EnhancedClusteringService {
             bump(provinces, FeatureSpace.shortProvince(p.getProvince()));
             if (FeatureSpace.worldHeritage(p.getName())) worldHeritage++;
         }
+        List<Map.Entry<String, Integer>> eraEntries = new ArrayList<>(eras.entrySet());
+        eraEntries.sort((a, b) -> {
+            int byCount = Integer.compare(b.getValue(), a.getValue());
+            return byCount != 0 ? byCount : Integer.compare(eraOrder(a.getKey()), eraOrder(b.getKey()));
+        });
+        List<ClusterProfileDTO.EraCount> eraDistribution = new ArrayList<>();
+        for (Map.Entry<String, Integer> entry : eraEntries) {
+            eraDistribution.add(new ClusterProfileDTO.EraCount(entry.getKey(), entry.getValue()));
+        }
         profile.setDominantType(top(types, "其他"));
-        profile.setDominantEra(top(eras, "年代未知"));
+        profile.setDominantEra(eraDistribution.isEmpty() ? "年代未知" : eraDistribution.get(0).getName());
+        profile.setEraDistribution(eraDistribution);
         profile.setDominantFunction(top(functions, "其他"));
         profile.setProvinces(topN(provinces, 3));
         profile.setWorldHeritageCount(worldHeritage);
@@ -291,6 +301,15 @@ public class EnhancedClusteringService {
     private String eraLabel(String period) {
         FeatureSpace.EraSpan span = FeatureSpace.parseEra(period);
         return span.label();
+    }
+
+    private int eraOrder(String era) {
+        if (era == null) return Integer.MAX_VALUE;
+        String[] names = FeatureSpace.eraNames();
+        for (int i = 0; i < names.length; i++) {
+            if (names[i].equals(era)) return i;
+        }
+        return Integer.MAX_VALUE;
     }
 
     // ======================== 语义命名 ========================

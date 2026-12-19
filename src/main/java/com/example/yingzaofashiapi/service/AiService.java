@@ -296,6 +296,19 @@ public class AiService {
         return text.length() <= max ? text : text.substring(0, max) + "…";
     }
 
+    private static String eraSummary(List<ClusterProfileDTO.EraCount> distribution) {
+        if (distribution == null || distribution.isEmpty()) return "年代未知";
+        StringBuilder sb = new StringBuilder();
+        int limit = Math.min(4, distribution.size());
+        for (int i = 0; i < limit; i++) {
+            if (i > 0) sb.append("、");
+            ClusterProfileDTO.EraCount era = distribution.get(i);
+            sb.append(era.getName()).append(" ").append(era.getCount()).append(" 处");
+        }
+        if (distribution.size() > limit) sb.append(" 等 ").append(distribution.size()).append(" 个时代");
+        return sb.toString();
+    }
+
     // ======================== 本地数据接地 ========================
 
     private Grounding buildGrounding(String question) {
@@ -662,7 +675,7 @@ public class AiService {
                     ClusterProfileDTO c = clusters.get(i);
                     sb.append("  --- ").append(c.getClusterName()).append("：").append(c.getSize()).append(" 处，质心 ")
                             .append(c.getCenterLng()).append("°E/").append(c.getCenterLat()).append("°N，主导 ")
-                            .append(c.getDominantType()).append("---").append(c.getDominantEra())
+                            .append(c.getDominantType()).append("---").append(eraSummary(c.getEraDistribution()))
                             .append("，代表：").append(String.join("、", c.getSamples())).append("\n");
                 }
             }
